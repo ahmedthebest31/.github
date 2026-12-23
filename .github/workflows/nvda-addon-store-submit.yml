@@ -1,0 +1,121 @@
+name: Submit release to the NVDA add-on store
+
+# Opens the NVDA Add-on Store submission for one release, as the add-on's
+# maintainer, so publishing a version no longer needs a hand-filled form.
+#
+# The store takes a submission as an issue created from its "Add-on
+# registration" form in nvaccess/addon-datastore, and the form's label
+# autoSubmissionFromIssue is what starts the store's own pipeline. The issue is
+# opened through the API with that form's name, so it goes through the same
+# checks as one filled in by hand: the add-on file is validated, VirusTotal
+# scans it, and the pull request merges itself when they pass.
+#
+# A first submission of a new add-on ID still waits for NV Access to approve
+# the maintainer, which can take up to two weeks. Later versions of an approved
+# add-on go through without that wait.
+#
+# Nothing here can fail a release: the release already exists by the time this
+# runs, a failed submission is reported in the run summary and as a warning,
+# and a version that already has a submission issue is skipped.
+#
+# The token is the calling repository's own secret (a classic token with the
+# public_repo scope), so each repository keeps its own credential.
+
+on:
+  workflow_call:
+    inputs:
+      token:
+        description: Classic GitHub token with the public_repo scope, used to open the submission issue.
+        required: true
+        type: string
+      tag:
+        description: Release tag to submit, for example v2.3.0.
+        required: true
+        type: string
+      channel:
+        description: Store channel for this version.
+        required: false
+        type: string
+        default: stable
+      publisher:
+        description: Publisher name. Leave empty to use the add-on manifest's author.
+        required: false
+        type: string
+        default: ""
+      license_name:
+        description: License the add-on is released under.
+        required: false
+        type: string
+        default: GPL v2
+      license_url:
+        description: URL of that license.
+        required: false
+        type: string
+        default: https://www.gnu.org/licenses/gpl-2.0.html
+      dry_run:
+        description: Check everything and report, but do not open the submission issue.
+        required: false
+        type: boolean
+        default: false
+      force:
+        description: Submit even when an earlier issue already covers this download URL.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: nvda-store-submit-${{ github.repository }}-${{ inputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the shared script
+        uses: actions/checkout@v4
+        with:
+          repository: ahmedthebest31/.github
+          path: .addon-store
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Submit to the add-on store
+        id: submit
+        # A dry run reports its own failure; a real run only warns, so a
+        # submission problem never shows up as a failed release.
+        continue-on-error: ${{ !inputs.dry_run }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          STORE_TOKEN: ${{ inputs.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
+          PUBLISHER: ${{ inputs.publisher }}
+          LICENSE_NAME: ${{ inputs.license_name }}
+          LICENSE_URL: ${{ inputs.license_url }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          args=(--repo "$REPO" --tag "$TAG" --channel "$CHANNEL"
+                --license-name "$LICENSE_NAME" --license-url "$LICENSE_URL")
+          if [ -n "$PUBLISHER" ]; then args+=(--publisher "$PUBLISHER"); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          python3 .addon-store/scripts/submit_to_addon_store.py "${args[@]}"
+
+      - name: Say the submission stopped early
+        if: always() && steps.submit.outcome == 'failure'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "::warning::The NVDA add-on store submission for $TAG stopped early. The release itself is unaffected; the reason is in the step above."
+          {
+            echo "## NVDA add-on store submission"
+            echo ""
+            echo "- Not submitted: the submission for $TAG stopped early."
+            echo "- The release itself is unaffected. The reason is in the log above."
+          } >> "$GITHUB_STEP_SUMMARY"
