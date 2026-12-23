@@ -76,7 +76,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Check out the shared script
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ahmedthebest31/.github
           path: .addon-store
