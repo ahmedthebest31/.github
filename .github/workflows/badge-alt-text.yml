@@ -10,10 +10,10 @@ name: Badge alt text
 # value changed.
 #
 # A branch that refuses a direct push (protected with required status checks)
-# is handled in two steps: the commit goes to a "badge-alt-text" branch, that
-# branch runs the repository's own checks, and only then is the same commit
-# pushed, or merged through a pull request if the push is still refused. Give
-# the check_workflow input to name the workflow that reports those checks.
+# needs the check_workflow input: the commit goes to a "badge-alt-text" branch,
+# that branch runs the repository's own checks, and the commit is pushed or
+# merged through a pull request once they pass. Without that input a protected
+# branch is left untouched and the run says so instead of failing.
 
 on:
   workflow_call:
@@ -88,54 +88,56 @@ jobs:
             exit 0
           fi
 
+          if [ -z "${CHECK_WORKFLOW}" ]; then
+            echo "::notice::${BRANCH} refused a direct push, and no check_workflow input is set, so nothing was changed."
+            exit 0
+          fi
+
           echo "::notice::${BRANCH} refused a direct push, so the change goes through its checks first."
           helper="badge-alt-text"
           git push --force origin "HEAD:refs/heads/${helper}"
           sha=$(git rev-parse HEAD)
 
-          if [ -n "${CHECK_WORKFLOW}" ]; then
-            gh workflow run "${CHECK_WORKFLOW}" --ref "${helper}"
-            for attempt in $(seq 1 60); do
-              runs=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/check-runs" \
-                --jq '[.check_runs[] | {status: .status, conclusion: .conclusion}]')
-              total=$(printf '%s' "$runs" | jq 'length')
-              pending=$(printf '%s' "$runs" | jq '[.[] | select(.status != "completed")] | length')
-              failed=$(printf '%s' "$runs" | jq '[.[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled" or .conclusion == "action_required")] | length')
-              if [ "$failed" -gt 0 ]; then
-                echo "::error::A check failed on ${sha}, so the alt text stays as it is."
-                exit 1
-              fi
-              if [ "$total" -gt 0 ] && [ "$pending" -eq 0 ]; then
-                echo "The checks on ${sha} passed."
-                break
-              fi
-              sleep 10
-            done
-            if [ "${total:-0}" -eq 0 ] || [ "${pending:-1}" -gt 0 ]; then
-              echo "::error::The checks on ${sha} did not finish in time."
+          gh workflow run "${CHECK_WORKFLOW}" --ref "${helper}"
+          for attempt in $(seq 1 60); do
+            runs=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/check-runs" \
+              --jq '[.check_runs[] | {status: .status, conclusion: .conclusion}]')
+            total=$(printf '%s' "$runs" | jq 'length')
+            pending=$(printf '%s' "$runs" | jq '[.[] | select(.status != "completed")] | length')
+            failed=$(printf '%s' "$runs" | jq '[.[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled" or .conclusion == "action_required")] | length')
+            if [ "$failed" -gt 0 ]; then
+              echo "::error::A check failed on ${sha}, so the alt text stays as it is."
               exit 1
             fi
-            if git push origin "HEAD:${BRANCH}"; then
-              git push origin --delete "${helper}" || true
-              echo "Pushed the new alt text to ${BRANCH} once its checks passed."
-              exit 0
+            if [ "$total" -gt 0 ] && [ "$pending" -eq 0 ]; then
+              echo "The checks on ${sha} passed."
+              break
             fi
+            sleep 10
+          done
+          if [ "${total:-0}" -eq 0 ] || [ "${pending:-1}" -gt 0 ]; then
+            echo "::error::The checks on ${sha} did not finish in time."
+            exit 1
+          fi
+
+          if git push origin "HEAD:${BRANCH}"; then
+            git push origin --delete "${helper}" || true
+            echo "Pushed the new alt text to ${BRANCH} once its checks passed."
+            exit 0
           fi
 
           pr=$(gh pr list --head "${helper}" --base "${BRANCH}" --state open --json number --jq '.[0].number // empty')
           if [ -z "${pr}" ]; then
-            pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls" \
+            if ! pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls" \
               -f head="${helper}" -f base="${BRANCH}" \
               -f title="${COMMIT_MESSAGE}" \
               -f body="Automated: rewrites each badge's alt text so it carries the value the badge shows, for screen readers. Merges itself once the required checks pass." \
-              --jq '.number')
+              --jq '.number' 2>&1); then
+              echo "::notice::Could not open a pull request (${pr}). The new alt text is on the ${helper} branch."
+              exit 0
+            fi
           fi
           echo "Pull request #${pr} carries the change."
-
-          if [ -z "${CHECK_WORKFLOW}" ]; then
-            echo "::notice::Left pull request #${pr} open: ${BRANCH} is protected and no check_workflow input was given."
-            exit 0
-          fi
 
           state=""
           for attempt in $(seq 1 60); do
