@@ -18,16 +18,13 @@ name: Submit release to the NVDA add-on store
 # runs, a failed submission is reported in the run summary and as a warning,
 # and a version that already has a submission issue is skipped.
 #
-# The token is the calling repository's own secret (a classic token with the
-# public_repo scope), so each repository keeps its own credential.
+# The token is a secret the calling repository passes in (a classic token with
+# the public_repo scope), so each repository keeps its own credential and this
+# shared workflow stores none.
 
 on:
   workflow_call:
     inputs:
-      token:
-        description: Classic GitHub token with the public_repo scope, used to open the submission issue.
-        required: true
-        type: string
       tag:
         description: Release tag to submit, for example v2.3.0.
         required: true
@@ -62,6 +59,10 @@ on:
         required: false
         type: boolean
         default: false
+    secrets:
+      token:
+        description: Classic GitHub token with the public_repo scope, used to open the submission issue.
+        required: true
 
 permissions:
   contents: read
@@ -89,7 +90,7 @@ jobs:
         continue-on-error: ${{ !inputs.dry_run }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          STORE_TOKEN: ${{ inputs.token }}
+          STORE_TOKEN: ${{ secrets.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
           CHANNEL: ${{ inputs.channel }}
