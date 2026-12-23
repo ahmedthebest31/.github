@@ -44,3 +44,13 @@ jobs:
 ```
 
 Pass an optional `readme` input to point the workflow at a README with another name, or `commit_message` to change the commit message.
+
+A branch protected with required status checks refuses the direct push. The workflow then puts the commit on a `badge-alt-text` branch, runs that branch's checks, and pushes the same commit once they pass, or merges it through a pull request if the push is still refused. Name the workflow that reports those checks with the `check_workflow` input:
+
+```yaml
+jobs:
+  badge-alt-text:
+    uses: ahmedthebest31/.github/.github/workflows/badge-alt-text.yml@main
+    with:
+      check_workflow: build_addon.yml
+```
