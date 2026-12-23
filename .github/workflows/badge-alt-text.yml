@@ -1,0 +1,69 @@
+name: Badge alt text
+
+# A screen reader announces an image's alt text, not the number drawn inside
+# the badge. This workflow reads each shields.io badge's own JSON endpoint and
+# rewrites the badge's alt text to "<label>: <value>", so a badge that shows
+# "downloads 63k" is announced as "downloads: 63k" instead of "Downloads".
+#
+# Call it from a repository that has badges (see README). It only ever
+# changes alt text: a badge whose value cannot be read is left alone, a README
+# with no badge is left alone, and nothing is committed when no value changed.
+
+on:
+  workflow_call:
+    inputs:
+      readme:
+        description: Path to the README file. Leave empty to find the usual names.
+        required: false
+        type: string
+        default: ""
+      commit_message:
+        description: Commit message used when an alt text changes.
+        required: false
+        type: string
+        default: "chore(readme): carry badge values in the alt text"
+
+permissions:
+  contents: write
+
+jobs:
+  badge-alt-text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the calling repository
+        uses: actions/checkout@v4
+
+      - name: Check out the shared script
+        uses: actions/checkout@v4
+        with:
+          repository: ahmedthebest31/.github
+          path: .badge-alt-text
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Rewrite badge alt text
+        env:
+          README: ${{ inputs.readme }}
+        run: |
+          set -euo pipefail
+          if [ -n "$README" ]; then
+            python3 .badge-alt-text/scripts/update_badge_alt_text.py "$README"
+          else
+            python3 .badge-alt-text/scripts/update_badge_alt_text.py
+          fi
+
+      - name: Commit the new alt text
+        env:
+          COMMIT_MESSAGE: ${{ inputs.commit_message }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "Nothing to commit: every badge alt text already carries its value."
+            exit 0
+          fi
+          git config user.name "Ahmed Samy El-khouly"
+          git config user.email "ahmedthebest31@gmail.com"
+          git add -u
+          git commit -m "$COMMIT_MESSAGE"
+          git push

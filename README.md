@@ -5,6 +5,8 @@ This repository hosts reusable GitHub Actions workflows and the account-wide com
 ## Contents
 
 - `.github/workflows/validate-fastlane.yml` — reusable workflow (`workflow_call`) that validates Fastlane supply metadata and IzzyOnDroid-specific constraints for Android apps.
+- `.github/workflows/badge-alt-text.yml` — reusable workflow (`workflow_call`) that rewrites each README badge's alt text so it carries the value the badge shows, so a screen reader announces it.
+- `scripts/update_badge_alt_text.py` — the script that workflow runs: it reads each badge's JSON endpoint and keeps the alt text in sync.
 - `.github/FUNDING.yml` — account-wide sponsorship links (PayPal + InstaPay). Any repository without its own funding file shows these on its Sponsor button.
 - `.github/SECURITY.md` — how to report a vulnerability privately instead of in a public issue.
 - `.github/CODE_OF_CONDUCT.md` — the Contributor Covenant that applies to issues, pull requests and discussions.
@@ -21,3 +23,24 @@ jobs:
 ```
 
 Pass an optional `fastlane_dir` input to override the default `fastlane/metadata/android` path.
+
+### Badge alt text
+
+A screen reader announces a badge image's alt text, not the number drawn inside the image. `![Downloads](…)` is read as "Downloads", and the count is lost. `badge-alt-text.yml` reads each shields.io badge's own JSON endpoint and rewrites the alt text to `<label>: <value>`, so that badge becomes "downloads: 63k". A badge whose value cannot be read is left alone, a README with no badge is left alone, and nothing is committed unless a value changed.
+
+Add this file to a repository that has badges. It runs every Monday and on demand:
+
+```yaml
+name: Badge alt text
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  badge-alt-text:
+    uses: ahmedthebest31/.github/.github/workflows/badge-alt-text.yml@main
+```
+
+Pass an optional `readme` input to point the workflow at a README with another name, or `commit_message` to change the commit message.
