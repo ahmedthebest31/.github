@@ -45,7 +45,7 @@ jobs:
 
 Pass an optional `readme` input to point the workflow at a README with another name, or `commit_message` to change the commit message.
 
-A branch protected with required status checks refuses the direct push. The workflow then puts the commit on a `badge-alt-text` branch, runs that branch's checks, and pushes the same commit once they pass, or merges it through a pull request if the push is still refused. Name the workflow that reports those checks with the `check_workflow` input:
+A branch protected with required status checks refuses the direct push, and a commit cannot satisfy those checks before it is on the branch. The workflow then puts the commit on a `badge-alt-text` branch, runs that branch's checks, and merges it through a pull request once they pass. That needs the repository to allow GitHub Actions to create pull requests (Settings, Actions, General), and the workflow that reports the checks named with the `check_workflow` input:
 
 ```yaml
 jobs:

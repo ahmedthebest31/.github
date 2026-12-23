@@ -11,9 +11,10 @@ name: Badge alt text
 #
 # A branch that refuses a direct push (protected with required status checks)
 # needs the check_workflow input: the commit goes to a "badge-alt-text" branch,
-# that branch runs the repository's own checks, and the commit is pushed or
-# merged through a pull request once they pass. Without that input a protected
-# branch is left untouched and the run says so instead of failing.
+# that branch runs the repository's own checks, and the commit is merged through
+# a pull request once they pass. The repository must also allow GitHub Actions
+# to create pull requests. Without that input a protected branch is left
+# untouched and the run says so instead of failing.
 
 on:
   workflow_call:
@@ -118,12 +119,6 @@ jobs:
           if [ "${total:-0}" -eq 0 ] || [ "${pending:-1}" -gt 0 ]; then
             echo "::error::The checks on ${sha} did not finish in time."
             exit 1
-          fi
-
-          if git push origin "HEAD:${BRANCH}"; then
-            git push origin --delete "${helper}" || true
-            echo "Pushed the new alt text to ${BRANCH} once its checks passed."
-            exit 0
           fi
 
           pr=$(gh pr list --head "${helper}" --base "${BRANCH}" --state open --json number --jq '.[0].number // empty')
