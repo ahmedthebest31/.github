@@ -115,9 +115,9 @@ jobs:
           # The pull request comes from a workflow, so its own run of the checks
           # can be held until someone approves it. Approve that run once.
           run_id=""
-          for attempt in $(seq 1 9); do
+          for attempt in $(seq 1 12); do
             line=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${CHECK_WORKFLOW}/runs?head_sha=${sha}&event=pull_request" \
-              --jq '.workflow_runs[0] | "\(.id) \(.conclusion)"' 2>/dev/null || true)
+              --jq '(.workflow_runs[0] // empty) | "\(.id) \(.conclusion)"' 2>/dev/null || true)
             run_id=""
             conclusion=""
             if [ -n "$line" ]; then
@@ -130,7 +130,8 @@ jobs:
               if gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/approve" >/dev/null; then
                 echo "Approved the pull request's held run of ${CHECK_WORKFLOW}."
               else
-                echo "::warning::Could not approve the held run ${run_id}."
+                echo "::error::The pull request's checks are held for approval and this token cannot approve them."
+                exit 1
               fi
               break
             fi
