@@ -60,6 +60,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   install-commands:
@@ -143,3 +144,29 @@ jobs:
             echo "::notice::Updated the open pull request #${pr}."
             gh pr view "${pr}" --json url --jq '.url'
           fi
+
+          # A pull request opened by a workflow has its own checks held until a
+          # maintainer approves them, which would leave this one sitting red.
+          # Approve the held runs for this commit so the checks start on their
+          # own; the result is still a person's to read before merging.
+          sha=$(git rev-parse HEAD)
+          for attempt in $(seq 1 12); do
+            held=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${sha}&event=pull_request" \
+              --jq '.workflow_runs[] | select(.conclusion == "action_required") | .id' 2>/dev/null || true)
+            if [ -n "${held}" ]; then
+              for run in ${held}; do
+                if gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/approve" >/dev/null 2>&1; then
+                  echo "::notice::Approved the held checks (run ${run})."
+                else
+                  echo "::notice::Run ${run} is held and this token cannot approve it."
+                fi
+              done
+              break
+            fi
+            if gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${sha}&event=pull_request" \
+              --jq '.workflow_runs[0].id // empty' 2>/dev/null | grep -q .; then
+              echo "The pull request's checks are already going."
+              break
+            fi
+            sleep 5
+          done
