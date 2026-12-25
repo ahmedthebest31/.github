@@ -1,0 +1,143 @@
+name: Install commands
+
+# Keeps a repository's install commands in step with the release that is
+# actually out and with the package managers that actually publish the project.
+#
+# Two things go stale without anyone editing the README: a Homebrew formula or a
+# winget package that appears (or disappears) in a package manager, and a
+# version written into an install command. This workflow reads both from the
+# outside and offers the README change as a pull request.
+#
+# It never pushes to the default branch and it never merges: the pull request
+# waits for a person. Nothing is committed when the README already says the
+# right thing, so a quiet project produces no branch and no pull request.
+#
+# A project opts in with a caller workflow of its own:
+#
+#   name: Install commands
+#   on:
+#     release:
+#       types: [published]
+#     schedule:
+#       - cron: "43 5 * * 1"
+#     workflow_dispatch:
+#   jobs:
+#     install-commands:
+#       uses: ahmedthebest31/.github/.github/workflows/update-install-commands.yml@main
+#       permissions:
+#         contents: write
+#         pull-requests: write
+
+on:
+  workflow_call:
+    inputs:
+      readme:
+        description: Path to the README file. Leave empty to find the usual names.
+        required: false
+        type: string
+        default: ""
+      branch:
+        description: Branch the change is offered from. Reused on the next run.
+        required: false
+        type: string
+        default: "install-commands"
+      commit_message:
+        description: Commit message, and the pull request title, when something changes.
+        required: false
+        type: string
+        default: "docs(readme): keep the install commands current"
+      tap:
+        description: Homebrew tap that may carry this project.
+        required: false
+        type: string
+        default: "ahmedthebest31/homebrew-tap"
+      winget_publisher:
+        description: winget publisher folder to search for this project's packages.
+        required: false
+        type: string
+        default: "AhmedSamy"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  install-commands:
+    name: Offer the README change
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE: ${{ github.event.repository.default_branch }}
+      BRANCH: ${{ inputs.branch }}
+      COMMIT_MESSAGE: ${{ inputs.commit_message }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Check out the shared script
+        uses: actions/checkout@v4
+        with:
+          repository: ahmedthebest31/.github
+          path: .install-commands
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Read the release and the package managers
+        env:
+          README: ${{ inputs.readme }}
+          TAP: ${{ inputs.tap }}
+          WINGET_PUBLISHER: ${{ inputs.winget_publisher }}
+        run: |
+          set -euo pipefail
+          args=(--repo "${GITHUB_REPOSITORY}" --tap "${TAP}"
+                --winget-publisher "${WINGET_PUBLISHER}"
+                --summary "${RUNNER_TEMP}/install-commands.md")
+          if [ -n "${README}" ]; then
+            args+=(--readme "${README}")
+          fi
+          python3 .install-commands/scripts/update_install_commands.py "${args[@]}"
+          cat "${RUNNER_TEMP}/install-commands.md" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Offer the change as a pull request
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "Nothing to commit: the install commands already match the release."
+            exit 0
+          fi
+
+          git config user.name "Ahmed Samy El-khouly"
+          git config user.email "ahmedthebest31@gmail.com"
+          git add --update
+          git commit --message "${COMMIT_MESSAGE}"
+
+          # The branch is this workflow's own, rebuilt from the base on every
+          # run, so replacing it is what keeps one pull request instead of many.
+          git push --force-with-lease origin "HEAD:refs/heads/${BRANCH}"
+
+          {
+            echo "Automated: the README's install commands, kept in step with the"
+            echo "latest release and with the package managers that publish this project."
+            echo
+            echo "Only install commands are touched. Nothing here is merged automatically:"
+            echo "review it and merge when it looks right."
+            echo
+            cat "${RUNNER_TEMP}/install-commands.md"
+          } > "${RUNNER_TEMP}/pull-request.md"
+
+          pr=$(gh pr list --head "${BRANCH}" --base "${BASE}" --state open --json number --jq '.[0].number // empty')
+          if [ -z "${pr}" ]; then
+            pr=$(gh pr create \
+              --head "${BRANCH}" --base "${BASE}" \
+              --title "${COMMIT_MESSAGE}" \
+              --body-file "${RUNNER_TEMP}/pull-request.md" \
+              --json number --jq '.number')
+            echo "::notice::Opened pull request #${pr}."
+          else
+            gh pr edit "${pr}" --body-file "${RUNNER_TEMP}/pull-request.md" >/dev/null
+            echo "::notice::Updated the open pull request #${pr}."
+          fi
+          gh pr view "${pr}" --json url --jq '.url'
