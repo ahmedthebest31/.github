@@ -118,9 +118,11 @@ jobs:
           git add --update
           git commit --message "${COMMIT_MESSAGE}"
 
-          # The branch is this workflow's own, rebuilt from the base on every
-          # run, so replacing it is what keeps one pull request instead of many.
-          git push --force-with-lease origin "HEAD:refs/heads/${BRANCH}"
+          # The branch is this workflow's own: rebuilt from the base on every
+          # run, never edited by hand. Replacing it is what keeps one pull
+          # request instead of one per week, and a lease cannot work here
+          # because the checkout has never seen the branch it is replacing.
+          git push --force origin "HEAD:refs/heads/${BRANCH}"
 
           {
             echo "Automated: the README's install commands, kept in step with the"
