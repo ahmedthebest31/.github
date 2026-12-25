@@ -67,18 +67,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
+      # gh reads GH_TOKEN; the script reads GITHUB_TOKEN. Both are this run's
+      # token, so the release and the package managers are read authenticated.
       GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
       BASE: ${{ github.event.repository.default_branch }}
       BRANCH: ${{ inputs.branch }}
       COMMIT_MESSAGE: ${{ inputs.commit_message }}
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.event.repository.default_branch }}
 
       - name: Check out the shared script
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: ahmedthebest31/.github
           path: .install-commands
@@ -130,14 +133,13 @@ jobs:
 
           pr=$(gh pr list --head "${BRANCH}" --base "${BASE}" --state open --json number --jq '.[0].number // empty')
           if [ -z "${pr}" ]; then
-            pr=$(gh pr create \
+            gh pr create \
               --head "${BRANCH}" --base "${BASE}" \
               --title "${COMMIT_MESSAGE}" \
-              --body-file "${RUNNER_TEMP}/pull-request.md" \
-              --json number --jq '.number')
-            echo "::notice::Opened pull request #${pr}."
+              --body-file "${RUNNER_TEMP}/pull-request.md"
+            echo "::notice::Opened the pull request."
           else
             gh pr edit "${pr}" --body-file "${RUNNER_TEMP}/pull-request.md" >/dev/null
             echo "::notice::Updated the open pull request #${pr}."
+            gh pr view "${pr}" --json url --jq '.url'
           fi
-          gh pr view "${pr}" --json url --jq '.url'
